@@ -7,7 +7,7 @@ EXACT BOOT FLOW:
         ├─ NO  → AskDBName → MasterAuth → CompanySetup → Signup → QR → Login
         └─ YES → Users exist?
                   ├─ NO  → Signup → QR → Login
-                  └─ YES → Login → OTP → Dashboard
+                  └─ YES → Login → OTP → Dashboard (embedded Sidebar)
 
 Master TOTP secret: KRSXG5DSNFXGOIDB
 Dependencies: PyQt6  pyotp  qrcode[pil]  Pillow
@@ -26,8 +26,11 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui  import QFont, QColor, QPalette, QPixmap, QImage
 
+# ── Import Sidebar ─────────────────────────────────────────────
+from sidebar import Sidebar
+
 # ──────────────────────────────────────────────────────────────
-#  MASTER SECRET  (update here to change for all views)
+#  MASTER SECRET
 # ──────────────────────────────────────────────────────────────
 MASTER_SECRET = "KRSXG5DSNFXGOIDB"
 
@@ -92,7 +95,6 @@ class DB:
         """)
         self.con.commit()
 
-    # company ──────────────────────────────────────────────────
     def company_exists(self) -> bool:
         row = self.con.execute("SELECT id FROM company LIMIT 1").fetchone()
         return row is not None
@@ -114,7 +116,6 @@ class DB:
             "gst=:gst,footer=:footer,logo_b64=:logo_b64 WHERE id=1", d)
         self.con.commit()
 
-    # users ────────────────────────────────────────────────────
     def users_exist(self) -> bool:
         r = self.con.execute("SELECT id FROM users LIMIT 1").fetchone()
         return r is not None
@@ -202,7 +203,7 @@ def hline() -> QFrame:
 
 def card_style(hover=False) -> str:
     base = f"background:{C['card']};border:1px solid {C['border']};border-radius:10px;"
-    hover_s = f" background:rgba(250,45,72,0.04);border:1px solid rgba(250,45,72,0.25);"
+    hover_s = " background:rgba(250,45,72,0.04);border:1px solid rgba(250,45,72,0.25);"
     return base + (hover_s if hover else "")
 
 
@@ -229,7 +230,6 @@ class Toast(QLabel):
 #  STYLED INPUT
 # ──────────────────────────────────────────────────────────────
 class SI(QWidget):
-    """Styled dark input with optional label, icon, password mode."""
     returnPressed = pyqtSignal()
 
     def __init__(self, label="", icon="", ph="", pw=False, parent=None):
@@ -316,7 +316,7 @@ class GB(QPushButton):
 
 
 # ──────────────────────────────────────────────────────────────
-#  RIGHT PANEL  (context-aware)
+#  RIGHT PANEL  (context-aware, auth screens only)
 # ──────────────────────────────────────────────────────────────
 class RightPanel(QWidget):
     def __init__(self, parent=None):
@@ -334,13 +334,11 @@ class RightPanel(QWidget):
         self._build_brand()
         self._vl.addWidget(gap(20)); self._vl.addWidget(hline()); self._vl.addWidget(gap(18))
 
-        # dynamic section
         self._dyn = QWidget(); self._dyn.setStyleSheet("background:transparent;")
         self._dl  = QVBoxLayout(self._dyn)
         self._dl.setContentsMargins(0,0,0,0); self._dl.setSpacing(0)
         self._vl.addWidget(self._dyn); self._vl.addStretch()
 
-        # footer
         self._vl.addWidget(gap(16))
         fl = QHBoxLayout(); fl.setSpacing(12)
         for t in ["Privacy","Terms","Support"]:
@@ -373,7 +371,6 @@ class RightPanel(QWidget):
             it = self._dl.takeAt(0)
             if it.widget(): it.widget().deleteLater()
 
-    # ── public context methods ────────────────────────────────
     def show_features(self):
         self._clear()
         for icon, title, desc in [
@@ -459,7 +456,6 @@ class RightPanel(QWidget):
             row.addWidget(il); row.addWidget(tl, 1); row.addStretch()
             cw = QWidget(); cw.setStyleSheet("background:transparent;"); cw.setLayout(row)
             self._dl.addWidget(cw); self._dl.addWidget(gap(8))
-        # Secret box
         sb = QLabel(MASTER_SECRET); sb.setFont(F(11, mono=True))
         sb.setAlignment(Qt.AlignmentFlag.AlignCenter)
         sb.setStyleSheet(f"background:#FAFAFA;border:1px solid {C['border']};"
@@ -486,7 +482,7 @@ class RightPanel(QWidget):
 
 
 # ──────────────────────────────────────────────────────────────
-#  LEFT VIEW BASE  (scrollable dark panel)
+#  LEFT VIEW BASE  (scrollable panel)
 # ──────────────────────────────────────────────────────────────
 class LV(QScrollArea):
     def __init__(self):
@@ -507,13 +503,12 @@ class LV(QScrollArea):
 #  VIEW 0  —  AskDBName
 # ──────────────────────────────────────────────────────────────
 class V_AskDB(LV):
-    sig = pyqtSignal(str)   # db file path
+    sig = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
         vl = self.vl
 
-        # step dots ───────────────────────────────────────────
         row = QHBoxLayout(); row.setSpacing(8)
         for n in range(1,4):
             d = QLabel(str(n)); d.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -554,7 +549,7 @@ class V_AskDB(LV):
 
 
 # ──────────────────────────────────────────────────────────────
-#  VIEW 1  —  MasterAuth  (verify TOTP before creating DB)
+#  VIEW 1  —  MasterAuth
 # ──────────────────────────────────────────────────────────────
 class V_MasterAuth(LV):
     sig_ok    = pyqtSignal()
@@ -612,7 +607,6 @@ class V_CompanySettings(LV):
         vl.addWidget(L("Configure your company profile and branding.", sz=13, col=C["text2"]))
         vl.addWidget(gap(20))
 
-        # logo card ──────────────────────────────────────────
         logo_card = QWidget()
         logo_card.setStyleSheet(f"QWidget{{background:{C['bg_mid']};"
                                 f"border:1.5px dashed {C['border']};border-radius:12px;}}")
@@ -686,7 +680,7 @@ class V_CompanySettings(LV):
 #  VIEW 3  —  Signup
 # ──────────────────────────────────────────────────────────────
 class V_Signup(LV):
-    sig_ok    = pyqtSignal(str, str, str)  # username, totp_secret, recovery_json
+    sig_ok    = pyqtSignal(str, str, str)
     sig_login = pyqtSignal()
     sig_toast = pyqtSignal(str, str)
 
@@ -706,7 +700,6 @@ class V_Signup(LV):
         for w in [self._un, self._pw, self._cpw]:
             vl.addWidget(w); vl.addWidget(gap(10))
 
-        # strength bar ────────────────────────────────────────
         self._slab = L("", sz=10, col=C["text3"]); vl.addWidget(self._slab)
         self._bbg  = QWidget(); self._bbg.setFixedHeight(4)
         self._bbg.setStyleSheet(f"background:{C['border']};border-radius:2px;")
@@ -826,7 +819,7 @@ class V_QR(LV):
 #  VIEW 5  —  Login
 # ──────────────────────────────────────────────────────────────
 class V_Login(LV):
-    sig_ok     = pyqtSignal(str)   # username
+    sig_ok     = pyqtSignal(str)
     sig_signup = pyqtSignal()
     sig_toast  = pyqtSignal(str, str)
 
@@ -881,15 +874,15 @@ class V_Login(LV):
 
     def refresh_users(self, users: list):
         self._combo.clear()
-        self._combo.addItem("— select user —")
+        self._combo.addItem("👤  Select user")
         for u in users: self._combo.addItem(u)
 
     def _login(self):
         u  = self._combo.currentText()
         pw = self._pw.text()
-        if u.startswith("—") or not pw:
+        if u.startswith("👤") or not pw:
             self.sig_toast.emit("Select a user and enter your password.", "error"); return
-        self.sig_ok.emit(u)   # pw validation in MainWindow
+        self.sig_ok.emit(u)
 
 
 # ──────────────────────────────────────────────────────────────
@@ -916,7 +909,6 @@ class V_OTP(LV):
                         align=Qt.AlignmentFlag.AlignCenter); vl.addWidget(self._desc)
         vl.addWidget(gap(26))
 
-        # 6 digit boxes ───────────────────────────────────────
         brow = QHBoxLayout(); brow.setSpacing(8); brow.addStretch()
         self._boxes: list[QLineEdit] = []
         for i in range(6):
@@ -961,100 +953,104 @@ class V_OTP(LV):
 
 
 # ──────────────────────────────────────────────────────────────
-#  VIEW 7  —  Dashboard
+#  CONTENT PAGES  —  shown in the main area after login
 # ──────────────────────────────────────────────────────────────
-class V_Dashboard(QWidget):
-    sig_logout = pyqtSignal()
 
+class _ContentPage(QWidget):
+    """Generic placeholder page shown for each sidebar nav key."""
+    def __init__(self, title: str, icon: str = "📄"):
+        super().__init__()
+        self.setStyleSheet(f"background:{C['bg_dark']};")
+        lay = QVBoxLayout(self)
+        lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.setSpacing(12)
+
+        il = QLabel(icon); il.setFont(F(38))
+        il.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        il.setStyleSheet("background:transparent;")
+        lay.addWidget(il)
+
+        tl = QLabel(title)
+        tl.setFont(F(22, bold=True))
+        tl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tl.setStyleSheet(f"color:{C['text']};background:transparent;")
+        lay.addWidget(tl)
+
+        sl = QLabel("This section is under construction.")
+        sl.setFont(F(13)); sl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sl.setStyleSheet(f"color:{C['text3']};background:transparent;")
+        lay.addWidget(sl)
+
+
+class _DashboardPage(QWidget):
+    """Rich dashboard shown for the 'dashboard' nav key."""
     def __init__(self):
         super().__init__()
         self.setStyleSheet(f"background:{C['bg_dark']};")
-        ml = QVBoxLayout(self); ml.setContentsMargins(0,0,0,0); ml.setSpacing(0)
+        self._username = ""
+        self._db_name  = ""
 
-        # navbar ───────────────────────────────────────────────
-        nav = QWidget(); nav.setFixedHeight(54)
-        nav.setStyleSheet(f"background:{C['bg_dark']};"
-                          f"border-bottom:1px solid {C['border']};")
-        nl = QHBoxLayout(nav); nl.setContentsMargins(28,0,28,0); nl.setSpacing(12)
-        brand = QLabel("⚡  EVO AURA"); brand.setFont(F(13, bold=True))
-        brand.setStyleSheet(f"color:{C['accent']};background:transparent;letter-spacing:2px;")
-        nl.addWidget(brand)
-        self._db_badge = QLabel(); self._db_badge.setFont(F(10))
-        self._db_badge.setStyleSheet(
-            f"color:{C['accent']};background:rgba(250,45,72,0.08);"
-            f"border:1px solid rgba(250,45,72,0.22);border-radius:12px;padding:2px 12px;")
-        nl.addWidget(self._db_badge); nl.addStretch()
-        self._avatar = QLabel("U"); self._avatar.setFixedSize(32,32)
-        self._avatar.setAlignment(Qt.AlignmentFlag.AlignCenter); self._avatar.setFont(F(11,bold=True))
-        self._avatar.setStyleSheet(
-            "background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #FA2D48,stop:1 #C81F36);"
-            "border-radius:16px;color:white;")
-        nl.addWidget(self._avatar)
-        self._user_lbl = L("", sz=13, col=C["text2"]); nl.addWidget(self._user_lbl)
-        lo = QPushButton("Sign Out"); lo.setFont(F(11))
-        lo.setStyleSheet(
-            f"QPushButton{{color:{C['accent']};background:transparent;"
-            f"border:1px solid rgba(250,45,72,0.26);border-radius:6px;padding:4px 14px;}}"
-            f"QPushButton:hover{{background:rgba(250,45,72,0.08);}}")
-        lo.clicked.connect(self.sig_logout.emit); nl.addWidget(lo)
-        ml.addWidget(nav)
-
-        # content ─────────────────────────────────────────────
         sc = QScrollArea(); sc.setWidgetResizable(True)
         sc.setStyleSheet("background:transparent;border:none;")
         cnt = QWidget(); cnt.setStyleSheet("background:transparent;")
-        cl = QVBoxLayout(cnt); cl.setContentsMargins(36,32,36,36); cl.setSpacing(0)
+        cl  = QVBoxLayout(cnt)
+        cl.setContentsMargins(36, 32, 36, 36); cl.setSpacing(0)
 
-        self._welcome = QLabel(); self._welcome.setFont(F(21, bold=True))
+        self._welcome = QLabel()
+        self._welcome.setFont(F(21, bold=True))
         self._welcome.setStyleSheet(f"color:{C['text']};background:transparent;")
         cl.addWidget(self._welcome)
-        cl.addWidget(L("Your workspace is secure and running smoothly.",sz=13,col=C["text2"]))
+        cl.addWidget(L("Your workspace is secure and running smoothly.",
+                        sz=13, col=C["text2"]))
         cl.addWidget(gap(26))
 
-        # stat cards ──────────────────────────────────────────
+        # stat cards
         self._sv: dict[str, QLabel] = {}
         grid = QWidget(); grid.setStyleSheet("background:transparent;")
         gl = QGridLayout(grid); gl.setSpacing(14)
-        for i,(icon,lbl_t,chg) in enumerate([
-            ("👥","Users",       "+0 this week"),
-            ("⚡","Sessions",    "today"),
-            ("🛡️","Security",   "All clear"),
-            ("📈","Uptime",     "Last 30 days"),
+        for i, (icon, lbl_t, chg) in enumerate([
+            ("👥", "Users",    "+0 this week"),
+            ("⚡", "Sessions", "today"),
+            ("🛡️","Security", "All clear"),
+            ("📈", "Uptime",   "Last 30 days"),
         ]):
             c = QWidget()
             c.setStyleSheet(f"QWidget{{background:#FFFFFF;"
                             f"border:1px solid {C['border']};border-radius:12px;}}")
             cv = QVBoxLayout(c); cv.setContentsMargins(18,16,18,16); cv.setSpacing(4)
-            cv.addWidget(L(icon,sz=20))
-            vl2 = L("—",sz=26,bold=True); cv.addWidget(vl2); self._sv[lbl_t] = vl2
-            cv.addWidget(L(lbl_t,sz=11,col=C["text3"]))
-            cv.addWidget(L(chg,sz=11,col=C["success"]))
+            cv.addWidget(L(icon, sz=20))
+            vl2 = L("—", sz=26, bold=True); cv.addWidget(vl2)
+            self._sv[lbl_t] = vl2
+            cv.addWidget(L(lbl_t, sz=11, col=C["text3"]))
+            cv.addWidget(L(chg,   sz=11, col=C["success"]))
             gl.addWidget(c, i//2, i%2)
         cl.addWidget(grid); cl.addWidget(gap(26))
 
-        # quick actions ───────────────────────────────────────
+        # quick actions
         cl.addWidget(L("Quick Actions", sz=13, bold=True)); cl.addWidget(gap(12))
         ar = QHBoxLayout(); ar.setSpacing(12)
-        for ai,at,ad in [("👥","Manage Users","Add, edit, remove"),
-                          ("🏢","Company","Update profile"),
-                          ("🔐","Security Log","View auth events"),
-                          ("📤","Export","Download reports")]:
+        for ai, at, ad in [
+            ("👥","Manage Users","Add, edit, remove"),
+            ("🏢","Company","Update profile"),
+            ("🔐","Security Log","View auth events"),
+            ("📤","Export","Download reports"),
+        ]:
             ac = QWidget()
-            ac.setStyleSheet(f"QWidget{{background:#FFFFFF;"
-                             f"border:1px solid {C['border']};border-radius:10px;}}"
-                             f"QWidget:hover{{border:1px solid rgba(250,45,72,0.28);"
-                             f"background:rgba(250,45,72,0.04);}}")
+            ac.setStyleSheet(
+                f"QWidget{{background:#FFFFFF;border:1px solid {C['border']};border-radius:10px;}}"
+                f"QWidget:hover{{border:1px solid rgba(250,45,72,0.28);"
+                f"background:rgba(250,45,72,0.04);}}")
             acl = QVBoxLayout(ac); acl.setContentsMargins(16,14,16,14); acl.setSpacing(5)
-            acl.addWidget(L(ai,sz=20)); acl.addWidget(L(at,sz=11,bold=True))
-            acl.addWidget(L(ad,sz=10,col=C["text3"])); ar.addWidget(ac)
+            acl.addWidget(L(ai, sz=20)); acl.addWidget(L(at, sz=11, bold=True))
+            acl.addWidget(L(ad, sz=10, col=C["text3"])); ar.addWidget(ac)
         cl.addLayout(ar); cl.addStretch()
-        sc.setWidget(cnt); ml.addWidget(sc)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0,0,0,0); outer.setSpacing(0)
+        sc.setWidget(cnt); outer.addWidget(sc)
 
     def setup(self, username: str, db_name: str, users: int, sessions: int):
         self._welcome.setText(f"Good morning, {username} 👋")
-        self._avatar.setText((username or "U")[0].upper())
-        self._user_lbl.setText(username)
-        self._db_badge.setText(db_name.replace(".db",""))
         self._sv["Users"].setText(str(users))
         self._sv["Sessions"].setText(str(sessions))
         self._sv["Security"].setText("0")
@@ -1062,10 +1058,200 @@ class V_Dashboard(QWidget):
 
 
 # ──────────────────────────────────────────────────────────────
+#  PAGE REGISTRY  —  maps nav key → (icon, title, widget)
+#  Add real page widgets here as you build them out.
+# ──────────────────────────────────────────────────────────────
+_PAGE_META: dict[str, tuple[str, str]] = {
+    "dashboard":       ("🏠", "Dashboard"),
+    "sale":            ("🛒", "New Sale"),
+    "returns":         ("↩️", "Returns"),
+    "bill_view":       ("🧾", "Bill View"),
+    "products":        ("📦", "Products"),
+    "purchase_orders": ("📋", "Purchase Orders"),
+    "suppliers":       ("🏭", "Suppliers"),
+    "low_stock":       ("⚠️", "Low Stock"),
+    "customers":       ("👥", "Customers"),
+    "credit":          ("💳", "Credit Management"),
+    "loyalty":         ("⭐", "Loyalty"),
+    "pl_summary":      ("📊", "P & L Summary"),
+    "expense":         ("💸", "Expense Tracking"),
+    "gst":             ("🧾", "GST Breakdown"),
+    "cashflow":        ("💰", "Cash Flow"),
+    "daybook":         ("📒", "Day Book"),
+    "stock_report":    ("📈", "Stock Report"),
+    "trial_balance":   ("⚖️", "Trial Balance"),
+    "export":          ("📤", "Export"),
+    "company":         ("🏢", "Company Settings"),
+    "users_roles":     ("👤", "Users & Roles"),
+    "security":        ("🔐", "Security"),
+    "audit":           ("🗂️", "Audit Log"),
+}
+
+
+# ──────────────────────────────────────────────────────────────
+#  APP SHELL  —  embedded sidebar + content area (post-login)
+# ──────────────────────────────────────────────────────────────
+class AppShell(QWidget):
+    """
+    Full-window shell shown after successful login.
+    Layout:
+        ┌──────────┬──────────────────────────────────┐
+        │          │  Top Bar  (toggle + user info)   │
+        │ Sidebar  ├──────────────────────────────────┤
+        │          │  Content  (QStackedWidget)        │
+        └──────────┴──────────────────────────────────┘
+    """
+    sig_logout = pyqtSignal()
+
+    def __init__(self):
+        super().__init__()
+        self.setStyleSheet(f"background:{C['bg_dark']};")
+
+        self._pages: dict[str, QWidget] = {}   # key → page widget
+        self._current_key = "dashboard"
+
+        # ── outer layout: sidebar | right_column ─────────────
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # Sidebar (from sidebar.py)
+        self._sidebar = Sidebar(on_navigate=self._on_navigate)
+        outer.addWidget(self._sidebar)
+
+        # Right column: topbar + content stack
+        right_col = QWidget()
+        right_col.setStyleSheet(f"background:{C['bg_dark']};")
+        rc_lay = QVBoxLayout(right_col)
+        rc_lay.setContentsMargins(0, 0, 0, 0)
+        rc_lay.setSpacing(0)
+
+        # ── Top bar ───────────────────────────────────────────
+        topbar = QWidget()
+        topbar.setFixedHeight(52)
+        topbar.setStyleSheet(
+            f"background:{C['bg_dark']};"
+            f"border-bottom:1px solid {C['border']};")
+        tbl = QHBoxLayout(topbar)
+        tbl.setContentsMargins(16, 0, 20, 0)
+        tbl.setSpacing(12)
+
+        # Hamburger toggle button
+        self._toggle_btn = QPushButton("☰")
+        self._toggle_btn.setFixedSize(32, 32)
+        self._toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._toggle_btn.setStyleSheet("""
+            QPushButton {
+                background   : transparent;
+                border       : 1px solid #D2D2D7;
+                border-radius: 8px;
+                font-size    : 16px;
+                color        : #1D1D1F;
+            }
+            QPushButton:hover   { background: #E5E5EA; }
+            QPushButton:pressed { background: #D2D2D7; }
+        """)
+        self._toggle_btn.clicked.connect(self._sidebar.toggle)
+        tbl.addWidget(self._toggle_btn)
+
+        # Page title (updates on navigation)
+        self._page_title = QLabel("Dashboard")
+        self._page_title.setFont(F(14, bold=True))
+        self._page_title.setStyleSheet(f"color:{C['text']};background:transparent;")
+        tbl.addWidget(self._page_title)
+        tbl.addStretch()
+
+        # DB badge
+        self._db_badge = QLabel()
+        self._db_badge.setFont(F(10))
+        self._db_badge.setStyleSheet(
+            f"color:{C['accent']};background:rgba(250,45,72,0.08);"
+            f"border:1px solid rgba(250,45,72,0.22);border-radius:12px;"
+            f"padding:2px 12px;")
+        tbl.addWidget(self._db_badge)
+
+        # Avatar
+        self._avatar = QLabel("U")
+        self._avatar.setFixedSize(30, 30)
+        self._avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._avatar.setFont(F(11, bold=True))
+        self._avatar.setStyleSheet(
+            "background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+            "stop:0 #FA2D48,stop:1 #C81F36);"
+            "border-radius:15px;color:white;")
+        tbl.addWidget(self._avatar)
+
+        # Username label
+        self._user_lbl = QLabel()
+        self._user_lbl.setFont(F(12))
+        self._user_lbl.setStyleSheet(f"color:{C['text2']};background:transparent;")
+        tbl.addWidget(self._user_lbl)
+
+        # Sign out button
+        lo_btn = QPushButton("Sign Out")
+        lo_btn.setFont(F(11))
+        lo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        lo_btn.setStyleSheet(
+            f"QPushButton{{color:{C['accent']};background:transparent;"
+            f"border:1px solid rgba(250,45,72,0.26);border-radius:6px;padding:4px 14px;}}"
+            f"QPushButton:hover{{background:rgba(250,45,72,0.08);}}")
+        lo_btn.clicked.connect(self.sig_logout.emit)
+        tbl.addWidget(lo_btn)
+
+        rc_lay.addWidget(topbar)
+
+        # ── Content stack ─────────────────────────────────────
+        self._stack = QStackedWidget()
+        self._stack.setStyleSheet(f"background:{C['bg_dark']};")
+        rc_lay.addWidget(self._stack, 1)
+
+        outer.addWidget(right_col, 1)
+
+    # ── Setup called once after login ─────────────────────────
+    def setup(self, username: str, db_name: str, users: int, sessions: int):
+        self._username = username
+        self._db_name  = db_name
+
+        # Topbar labels
+        self._avatar.setText((username or "U")[0].upper())
+        self._user_lbl.setText(username)
+        self._db_badge.setText(db_name.replace(".db", ""))
+
+        # Build & cache all pages lazily on first navigation;
+        # pre-build the dashboard now so it shows immediately.
+        dash = _DashboardPage()
+        dash.setup(username, db_name, users, sessions)
+        self._pages["dashboard"] = dash
+        self._stack.addWidget(dash)
+
+        # Navigate to dashboard
+        self._sidebar.set_active("dashboard")
+        self._show_page("dashboard")
+
+    # ── Navigation handler ────────────────────────────────────
+    def _on_navigate(self, key: str):
+        self._current_key = key
+        self._show_page(key)
+
+    def _show_page(self, key: str):
+        # Update topbar title
+        _, title = _PAGE_META.get(key, ("📄", key.replace("_", " ").title()))
+        self._page_title.setText(title)
+
+        # Build page if not cached
+        if key not in self._pages:
+            icon, title_text = _PAGE_META.get(key, ("📄", key.replace("_", " ").title()))
+            page = _ContentPage(title_text, icon)
+            self._pages[key] = page
+            self._stack.addWidget(page)
+
+        self._stack.setCurrentWidget(self._pages[key])
+
+
+# ──────────────────────────────────────────────────────────────
 #  MAIN WINDOW
 # ──────────────────────────────────────────────────────────────
 class MainWindow(QMainWindow):
-    # QStackedWidget indices
     I_ASKDB    = 0
     I_MASTER   = 1
     I_SETTINGS = 2
@@ -1081,21 +1267,22 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(900, 580)
         self.setStyleSheet(APP_SS)
 
-        self._db: DB | None   = None
-        self._db_path         = ""
-        self._pending_user    = ""
-        self._session_count   = 0
+        self._db: DB | None = None
+        self._db_path       = ""
+        self._pending_user  = ""
+        self._session_count = 0
 
-        # root ─────────────────────────────────────────────────
+        # ── Root layout ───────────────────────────────────────
         root = QWidget(); self.setCentralWidget(root)
         self._rl = QVBoxLayout(root)
-        self._rl.setContentsMargins(0,0,0,0); self._rl.setSpacing(0)
+        self._rl.setContentsMargins(0, 0, 0, 0)
+        self._rl.setSpacing(0)
 
-        # split  (left = stack, right = panel) ─────────────────
+        # ── Auth split (left stack | right panel) ─────────────
         self._split = QWidget()
         self._split.setStyleSheet(f"background:{C['bg_mid']};")
         sl = QHBoxLayout(self._split)
-        sl.setContentsMargins(0,0,0,0); sl.setSpacing(0)
+        sl.setContentsMargins(0, 0, 0, 0); sl.setSpacing(0)
 
         self.stack = QStackedWidget(); self.stack.setMinimumWidth(380)
         sl.addWidget(self.stack, 1)
@@ -1103,20 +1290,22 @@ class MainWindow(QMainWindow):
         self.panel = RightPanel()
         sl.addWidget(self.panel, 1)
 
-        # views ────────────────────────────────────────────────
-        self._v_ask      = V_AskDB();            self.stack.addWidget(self._v_ask)       # 0
-        self._v_master   = V_MasterAuth();       self.stack.addWidget(self._v_master)    # 1
-        self._v_settings = V_CompanySettings();  self.stack.addWidget(self._v_settings)  # 2
-        self._v_signup   = V_Signup();           self.stack.addWidget(self._v_signup)    # 3
-        self._v_qr       = V_QR();               self.stack.addWidget(self._v_qr)        # 4
-        self._v_login    = V_Login();            self.stack.addWidget(self._v_login)     # 5
-        self._v_otp      = V_OTP();              self.stack.addWidget(self._v_otp)       # 6
+        # ── Auth views ────────────────────────────────────────
+        self._v_ask      = V_AskDB();           self.stack.addWidget(self._v_ask)      # 0
+        self._v_master   = V_MasterAuth();      self.stack.addWidget(self._v_master)   # 1
+        self._v_settings = V_CompanySettings(); self.stack.addWidget(self._v_settings) # 2
+        self._v_signup   = V_Signup();          self.stack.addWidget(self._v_signup)   # 3
+        self._v_qr       = V_QR();              self.stack.addWidget(self._v_qr)       # 4
+        self._v_login    = V_Login();           self.stack.addWidget(self._v_login)    # 5
+        self._v_otp      = V_OTP();             self.stack.addWidget(self._v_otp)      # 6
 
-        self._v_dash = V_Dashboard()
+        # ── App shell (post-login, replaces split) ────────────
+        self._shell = AppShell()
+        self._shell.sig_logout.connect(self._logout)
 
         self._rl.addWidget(self._split)
 
-        # wire signals ─────────────────────────────────────────
+        # ── Wire signals ──────────────────────────────────────
         self._v_ask.sig.connect(self._on_db_name)
 
         self._v_master.sig_ok.connect(self._after_master)
@@ -1138,12 +1327,9 @@ class MainWindow(QMainWindow):
         self._v_otp.sig_ok.connect(self._verify_otp)
         self._v_otp.sig_toast.connect(self._toast)
 
-        self._v_dash.sig_logout.connect(self._logout)
-
-        # boot ─────────────────────────────────────────────────
         self._boot()
 
-    # ── helpers ───────────────────────────────────────────────
+    # ── Helpers ───────────────────────────────────────────────
     def _go_to(self, idx: int): self.stack.setCurrentIndex(idx)
 
     def _toast(self, msg: str, kind="info"):
@@ -1151,22 +1337,15 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        for c in self.findChildren(Toast): c.move(self.width()-355, 16)
+        for c in self.findChildren(Toast):
+            c.move(self.width() - 355, 16)
 
     def _open_db(self, path: str):
         if self._db: self._db.close()
         self._db = DB(path); self._db_path = path
 
-    # ── BOOT LOGIC ────────────────────────────────────────────
+    # ── Boot logic ────────────────────────────────────────────
     def _boot(self):
-        """
-        Start
-         └─ Any .db in cwd with company info?
-             ├─ NO  → AskDBName (fresh setup)
-             └─ YES → users exist?
-                       ├─ NO  → Signup
-                       └─ YES → Login
-        """
         for fname in sorted(os.listdir(".")):
             if not fname.endswith(".db"): continue
             try:
@@ -1181,15 +1360,12 @@ class MainWindow(QMainWindow):
                 db.close()
             except Exception:
                 pass
-        # fresh start
         self._go_to(self.I_ASKDB)
         self.panel.show_features()
 
-    # ── FLOW STEPS ────────────────────────────────────────────
+    # ── Flow steps ────────────────────────────────────────────
     def _on_db_name(self, db_name: str):
-        """AskDB submitted."""
         if os.path.exists(db_name):
-            # DB file exists — open it and route
             try:
                 self._open_db(db_name)
                 co = self._db.get_company()
@@ -1202,21 +1378,18 @@ class MainWindow(QMainWindow):
                         self._go_signup(); return
             except Exception as ex:
                 self._toast(f"Could not open database: {ex}", "error"); return
-        # new DB — verify master first
         self._db_path = db_name
         self._v_master.set_db(db_name)
         self._go_to(self.I_MASTER)
         self.panel.show_master_hint()
 
     def _after_master(self):
-        """Master TOTP passed — create DB and go to company setup."""
         self._open_db(self._db_path)
         self._v_settings.prefill(self._db_path)
         self._go_to(self.I_SETTINGS)
         self.panel.show_features()
 
     def _after_settings(self):
-        """Company info saved → go to signup (first user)."""
         data = self._v_settings.get_data()
         self._db.save_company(data)
         self._go_signup()
@@ -1227,7 +1400,6 @@ class MainWindow(QMainWindow):
         self.panel.show_signup_panel(self._db_path)
 
     def _after_signup(self, username: str, totp_secret: str, recovery_json: str):
-        """User created → save to DB → show QR."""
         pw_hash = hash_pw(self._v_signup._pw.text())
         ok = self._db.create_user(username, pw_hash, totp_secret, recovery_json)
         if not ok:
@@ -1238,7 +1410,6 @@ class MainWindow(QMainWindow):
         self.panel.show_features()
 
     def _go_login(self, _=None):
-        """Navigate to login, refresh user list."""
         users = self._db.list_usernames() if self._db else []
         self._v_login.set_db(self._db_path)
         self._v_login.refresh_users(users)
@@ -1246,8 +1417,7 @@ class MainWindow(QMainWindow):
         self.panel.show_login_panel(users, self._db_path)
 
     def _check_password(self, username: str):
-        """Login button pressed — validate password."""
-        pw = self._v_login._pw.text()
+        pw   = self._v_login._pw.text()
         user = self._db.get_user(username) if self._db else None
         if not user:
             self._toast("User not found.", "error"); return
@@ -1260,9 +1430,8 @@ class MainWindow(QMainWindow):
         self.panel.show_otp_hint(username)
 
     def _verify_otp(self):
-        """OTP Verify button — check TOTP code or recovery code."""
-        otp = self._v_otp.otp_code()
-        rec = self._v_otp.rec_code()
+        otp  = self._v_otp.otp_code()
+        rec  = self._v_otp.rec_code()
         user = self._db.get_user(self._pending_user) if self._db else None
         if not user:
             self._toast("User not found.", "error"); return
@@ -1282,21 +1451,48 @@ class MainWindow(QMainWindow):
 
         self._session_count += 1
         self._toast(f"Welcome back, {self._pending_user}! 🎉", "success")
-        QTimer.singleShot(450, self._open_dashboard)
+        QTimer.singleShot(450, self._open_shell)
 
-    def _open_dashboard(self):
-        self._split.setParent(None)
-        self._v_dash.setup(
-            self._pending_user, self._db_path,
-            users=len(self._db.list_usernames()),
-            sessions=self._session_count,
+    # ── Switch from auth UI to embedded app shell ─────────────
+    def _open_shell(self):
+        """
+        Hide the auth split, show the AppShell embedded in the
+        same window — no new window opened.
+        """
+        # Remove the auth split from the layout (don't delete it
+        # so we can restore it on logout)
+        self._split.setVisible(False)
+        self._rl.removeWidget(self._split)
+
+        # Setup shell with logged-in user context
+        self._shell.setup(
+            username = self._pending_user,
+            db_name  = self._db_path,
+            users    = len(self._db.list_usernames()),
+            sessions = self._session_count,
         )
-        self._rl.addWidget(self._v_dash); self._v_dash.show()
 
+        # Add shell to root layout and show it
+        self._rl.addWidget(self._shell)
+        self._shell.setVisible(True)
+
+    # ── Logout: tear down shell, restore auth split ───────────
     def _logout(self):
-        self._v_dash.setParent(None)
-        self._rl.addWidget(self._split); self._split.show()
+        """
+        Hide the AppShell, bring the auth split back, and
+        navigate to the login screen.
+        """
+        self._shell.setVisible(False)
+        self._rl.removeWidget(self._shell)
+
+        self._rl.addWidget(self._split)
+        self._split.setVisible(True)
+
         self._go_login()
+
+    def closeEvent(self, e):
+        if self._db: self._db.close()
+        super().closeEvent(e)
 
 
 # ──────────────────────────────────────────────────────────────
@@ -1305,6 +1501,7 @@ class MainWindow(QMainWindow):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+
     pal = QPalette()
     pal.setColor(QPalette.ColorRole.Window,          QColor(C["bg_dark"]))
     pal.setColor(QPalette.ColorRole.WindowText,      QColor(C["text"]))
@@ -1316,6 +1513,10 @@ if __name__ == "__main__":
     pal.setColor(QPalette.ColorRole.Highlight,       QColor(C["accent"]))
     pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
     app.setPalette(pal)
-    win = MainWindow(); win.show()
+
+    win = MainWindow()
+    win.show()
     win.showMaximized()
     sys.exit(app.exec())
+
+
