@@ -15,13 +15,14 @@ Icon PNGs are loaded from ./icons/ folder (created by icon downloader).
 import os
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, QScrollArea, QSizePolicy, QApplication, QGraphicsDropShadowEffect
+    QFrame, QScrollArea, QSizePolicy, QApplication, QGraphicsDropShadowEffect,
+    QGraphicsOpacityEffect
 )
 from PyQt6.QtGui  import (
     QFont, QColor, QPixmap, QPainter, QIcon
 )
 from PyQt6.QtCore import (
-    Qt, QTimer, QPropertyAnimation, QEasingCurve,
+    Qt, QTimer, QPropertyAnimation, QVariantAnimation, QEasingCurve,
     QPoint, QSize, QRect, pyqtSignal
 )
 
@@ -58,47 +59,47 @@ SIDEBAR_COLLAPSED = 64
 # ─────────────────────────────────────────────────────────────
 NAV_ITEMS = [
     ("", [
-        ("dashboard",     "Dashboard",        "home"),
+        ("home",     "Dashboard",        "home"),
     ]),
     ("Sales", [
-        ("sale",          "New Sale",          "sale"),
+        ("new_sale",          "New Sale",          "sale"),
         ("returns",       "Returns",           "returns"),
         ("bill_view",     "Bill View",         "bill_view"),
     ]),
     ("Inventory", [
-        ("products",      "Products",          "products"),
+        ("product",      "Products",          "products"),
         ("purchase_orders","Purchase Orders",  "purchase_orders"),
         ("suppliers",     "Suppliers",         "suppliers"),
         ("low_stock",     "Low Stock",         "low_stock"),
     ]),
     ("Customers", [
-        ("customers",     "Customers",         "customers"),
+        ("customer",     "Customers",         "customers"),
         ("credit",        "Credit Mgmt",       "credit"),
         ("loyalty",       "Loyalty",           "loyalty"),
     ]),
     ("Finance", [
-        ("pl_summary",    "P & L Summary",     "pl_summary"),
+        ("pl_summarys",    "P & L Summary",     "pl_summary"),
         ("expense",       "Expense Tracking",  "expenses"),
         ("gst",           "GST Breakdown",     "gst"),
         ("cashflow",      "Cash Flow",         "cashflow"),
     ]),
     ("Reports", [
         ("daybook",       "Day Book",          "day_book"),
-        ("stock_report",  "Stock Report",      "stock_report"),
+        ("stock_reports",  "Stock Report",      "stock_report"),
         ("trial_balance", "Trial Balance",     "trial_balance"),
         ("export",        "Export",            "export"),
     ]),
     ("Settings", [
         ("company",       "Company",           "company_settings"),
         ("users_roles",   "Users & Roles",     "users"),
-        ("security",      "Security",          "security"),
+        ("securitys",      "Security",          "security"),
         ("audit",         "Audit Log",         "audit_log"),
     ]),
 ]
 
 # Section → icon key mapping (for collapsed header)
 _SECTION_ICON = {
-    "Sales":     "sale",
+    "Sales":     "sales",
     "Inventory": "products",
     "Customers": "customers",
     "Finance":   "pl_summary",
@@ -204,10 +205,12 @@ class _NavButton(QWidget):
         self._text_lbl.setVisible(expanded)
         if expanded:
             self._layout.setContentsMargins(10, 0, 10, 0)
+            self._layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.setFixedHeight(38)
             self.setToolTip("")
         else:
             self._layout.setContentsMargins(0, 0, 0, 0)
+            self._layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.setFixedHeight(44)
             self.setToolTip(self._label)
         self._refresh()
@@ -265,47 +268,61 @@ class _NavButton(QWidget):
 class _FlyoutRow(QWidget):
     def __init__(self, icon_key, label, key, is_active, on_nav, flyout):
         super().__init__()
-        self._on_nav = on_nav
-        self._flyout = flyout
-        self._key    = key
+        self._on_nav    = on_nav
+        self._flyout    = flyout
+        self._key       = key
+        self._icon_key  = icon_key
+        self._is_active = is_active
 
         self.setFixedHeight(36)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setStyleSheet("background:transparent;border:none;border-radius:8px;")
 
         rl = QHBoxLayout(self)
         rl.setContentsMargins(8, 0, 8, 0)
         rl.setSpacing(10)
 
-        col = C["accent"] if is_active else C["text_primary"]
+        self._icon_lbl = QLabel()
+        self._icon_lbl.setFixedSize(18, 18)
+        self._icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._icon_lbl.setStyleSheet("background:transparent;border:none;")
 
-        il = QLabel()
-        il.setFixedSize(18, 18)
-        il.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        px = _pixmap(icon_key, 16, col)
-        if not px.isNull():
-            il.setPixmap(px)
-        il.setStyleSheet("background:transparent;border:none;")
+        self._text_lbl = QLabel(label)
+        self._text_lbl.setFont(QFont("SF Pro Text", 13))
 
-        tl = QLabel(label)
-        tl.setFont(QFont("SF Pro Text", 13))
-        tl.setStyleSheet(
-            f"color:{col};background:transparent;border:none;"
-            f"font-weight:{'600' if is_active else '400'};"
-        )
-
-        rl.addWidget(il)
-        rl.addWidget(tl)
+        rl.addWidget(self._icon_lbl)
+        rl.addWidget(self._text_lbl)
         rl.addStretch()
 
-    def enterEvent(self, e):
-        self.setStyleSheet(
-            f"background:{C['item_hover']};border:none;border-radius:8px;"
+        self._apply_style(hovered=False)
+
+    def _apply_style(self, hovered: bool):
+        if self._is_active:
+            bg  = "rgba(250,45,72,0.10)"
+            col = C["accent"]
+            fw  = "600"
+        elif hovered:
+            bg  = C["item_hover"]
+            col = C["text_primary"]
+            fw  = "400"
+        else:
+            bg  = "transparent"
+            col = C["text_primary"]
+            fw  = "400"
+
+        self.setStyleSheet(f"background:{bg};border:none;border-radius:8px;")
+        px = _pixmap(self._icon_key, 16, col)
+        if not px.isNull():
+            self._icon_lbl.setPixmap(px)
+        self._text_lbl.setStyleSheet(
+            f"color:{col};background:transparent;border:none;font-weight:{fw};"
         )
+
+    def enterEvent(self, e):
+        self._apply_style(hovered=True)
         super().enterEvent(e)
 
     def leaveEvent(self, e):
-        self.setStyleSheet("background:transparent;border:none;border-radius:8px;")
+        self._apply_style(hovered=False)
         super().leaveEvent(e)
 
     def mousePressEvent(self, e):
@@ -319,38 +336,46 @@ class _FlyoutRow(QWidget):
 #  FLYOUT POPUP  (collapsed sidebar)
 # ─────────────────────────────────────────────────────────────
 
-class _FlyoutMenu(QFrame):
+class _FlyoutMenu(QWidget):
+    """Flyout popup shown beside section headers when sidebar is collapsed."""
 
     def __init__(self, parent_window, title, items, on_nav, active_key):
         super().__init__(
             parent_window,
             Qt.WindowType.Tool |
-            Qt.WindowType.FramelessWindowHint |
-            Qt.WindowType.NoDropShadowWindowHint
+            Qt.WindowType.FramelessWindowHint
         )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # WA_StyledBackground makes Qt honour background in paintEvent for QWidget
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        # WA_TranslucentBackground prevents OS painting solid black behind frameless window
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.setInterval(150)
         self._hide_timer.timeout.connect(self.hide)
 
         self.setFixedWidth(210)
-        self.setStyleSheet(f"""
-            QFrame {{
-                background    : {C['flyout_bg']};
-                border        : 1px solid {C['flyout_border']};
-                border-radius : 12px;
-            }}
-        """)
+        self.setStyleSheet("background:transparent;")
 
         # Drop shadow
         shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(24)
-        shadow.setOffset(0, 4)
-        shadow.setColor(QColor(0, 0, 0, 40))
+        shadow.setBlurRadius(20)
+        shadow.setOffset(0, 3)
+        shadow.setColor(QColor(0, 0, 0, 35))
         self.setGraphicsEffect(shadow)
 
-        lay = QVBoxLayout(self)
+        # Inner card — white bg, rounded border, clips children correctly
+        self._card = QFrame(self)
+        self._card.setStyleSheet(f"""
+            QFrame {{
+                background    : {C['flyout_bg']};
+                border-radius : 12px;
+            }}
+        """)
+        self._card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+        lay = QVBoxLayout(self._card)
         lay.setContentsMargins(8, 10, 8, 10)
         lay.setSpacing(2)
 
@@ -364,13 +389,27 @@ class _FlyoutMenu(QFrame):
             lay.addWidget(hdr)
             sep = QFrame()
             sep.setFixedHeight(1)
-            sep.setStyleSheet(f"background:{C['divider']};border:none;margin:0 4px 4px 4px;")
+            sep.setStyleSheet(
+                f"background:{C['divider']};border:none;margin:0 4px 4px 4px;")
             lay.addWidget(sep)
 
+        self._rows = []
         for icon_key, label, key in items:
             is_active = (key == active_key)
             row = _FlyoutRow(icon_key, label, key, is_active, on_nav, self)
             lay.addWidget(row)
+            self._rows.append(row)
+
+        # Outer layout wraps the card with a small margin for shadow room
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(4, 4, 4, 4)
+        outer.addWidget(self._card)
+
+    def set_active_key(self, active_key: str):
+        """Refresh row accent states when the active page changes."""
+        for row in self._rows:
+            row._is_active = (row._key == active_key)
+            row._apply_style(hovered=False)
 
     def show_beside(self, trigger_widget: QWidget):
         self._hide_timer.stop()
@@ -402,20 +441,20 @@ class _NavGroup(QWidget):
                  active_key, start_expanded=True):
         super().__init__()
         self.setStyleSheet("background:transparent;")
-        self._title           = title
-        self._items           = items
-        self._on_nav          = on_nav
-        self._buttons_dict    = buttons_dict
-        self._active_key      = active_key
-        self._group_expanded  = start_expanded
+        self._title            = title
+        self._items            = items
+        self._on_nav           = on_nav
+        self._buttons_dict     = buttons_dict
+        self._active_key       = active_key
+        self._group_expanded   = start_expanded
         self._sidebar_expanded = True
-        self._flyout          = None
+        self._flyout           = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 2, 0, 2)
         root.setSpacing(0)
 
-        # ── Section header ────────────────────────────────────
+        # ── Section header (titled groups only) ───────────────
         if title:
             self._hdr = QWidget()
             self._hdr.setFixedHeight(32)
@@ -472,19 +511,79 @@ class _NavGroup(QWidget):
 
         root.addWidget(self._items_w)
 
-        if title:
-            div = QFrame()
-            div.setFixedHeight(1)
-            div.setStyleSheet(
-                f"background:{C['divider']};border:none;"
-                f"margin:4px 12px;"
-            )
-            root.addWidget(div)
+        # ── Collapsed icon for untitled groups (Dashboard) ────
+        # Groups with no title have no _hdr, so when the sidebar collapses
+        # the items are hidden and nothing is visible.  This standalone icon
+        # button keeps Dashboard reachable and shows the active accent.
+        if not title:
+            self._collapsed_btn = QWidget()
+            self._collapsed_btn.setFixedHeight(44)
+            self._collapsed_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            self._collapsed_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self._collapsed_btn.setStyleSheet("background:transparent;border:none;")
+
+            cb_lay = QHBoxLayout(self._collapsed_btn)
+            cb_lay.setContentsMargins(0, 0, 0, 0)
+            cb_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+            self._collapsed_icon_lbl = QLabel()
+            self._collapsed_icon_lbl.setFixedSize(22, 22)
+            self._collapsed_icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._collapsed_icon_lbl.setStyleSheet("background:transparent;border:none;")
+            cb_lay.addWidget(self._collapsed_icon_lbl)
+
+            self._collapsed_btn.mousePressEvent = lambda e: self._on_collapsed_click()
+            self._collapsed_btn.enterEvent      = lambda e: self._on_collapsed_enter(e)
+            self._collapsed_btn.leaveEvent      = lambda e: self._on_collapsed_leave(e)
+            self._collapsed_btn.setVisible(False)   # shown only when sidebar is collapsed
+            root.addWidget(self._collapsed_btn)
+        else:
+            self._collapsed_btn = None
+
+        # Divider after every group
+        div = QFrame()
+        div.setFixedHeight(1)
+        div.setStyleSheet(f"background:{C['divider']};border:none;margin:4px 8px;")
+        root.addWidget(div)
 
         self._items_w.setVisible(start_expanded)
         self._update_header(start_expanded)
 
-    # ── Hover handlers ────────────────────────────────────────
+    # ── Collapsed-icon helpers (untitled groups) ──────────────
+
+    def _refresh_collapsed_btn(self):
+        if not self._collapsed_btn or not self._items:
+            return
+        is_active = any(k == self._active_key for _, _, k in self._items)
+        col = C["accent"] if is_active else C["text_secondary"]
+        px = _pixmap(self._items[0][0], 20, col)
+        if not px.isNull():
+            self._collapsed_icon_lbl.setPixmap(px)
+        if is_active:
+            self._collapsed_btn.setStyleSheet(
+                "background:rgba(250,45,72,0.10);border-radius:10px;"
+            )
+        else:
+            self._collapsed_btn.setStyleSheet("background:transparent;border:none;")
+
+    def _on_collapsed_click(self):
+        if self._items:
+            self._on_nav(self._items[0][2])
+
+    def _on_collapsed_enter(self, e):
+        is_active = any(k == self._active_key for _, _, k in self._items)
+        col = C["accent"] if is_active else C["text_secondary"]
+        px = _pixmap(self._items[0][0], 20, col)
+        if not px.isNull():
+            self._collapsed_icon_lbl.setPixmap(px)
+        self._collapsed_btn.setStyleSheet(
+            f"background:{C['item_hover']};border-radius:10px;"
+        )
+
+    def _on_collapsed_leave(self, e):
+        self._refresh_collapsed_btn()
+
+    # ── Hover handlers (titled section headers) ───────────────
 
     def _on_hdr_enter(self, e):
         self._hdr.setStyleSheet(
@@ -494,7 +593,12 @@ class _NavGroup(QWidget):
             self._get_flyout().show_beside(self._hdr)
 
     def _on_hdr_leave(self, e):
-        self._hdr.setStyleSheet("background:transparent;border:none;")
+        group_has_active = (not self._sidebar_expanded and
+                            any(k == self._active_key for _, _, k in self._items))
+        if group_has_active:
+            self._hdr.setStyleSheet("background:rgba(250,45,72,0.10);border-radius:10px;")
+        else:
+            self._hdr.setStyleSheet("background:transparent;border:none;")
         if not self._sidebar_expanded and self._flyout:
             self._flyout.schedule_hide()
 
@@ -511,6 +615,7 @@ class _NavGroup(QWidget):
         if not self._hdr:
             return
         icon_key = _SECTION_ICON.get(self._title, "")
+        group_has_active = any(k == self._active_key for _, _, k in self._items)
         if self._sidebar_expanded:
             # Full header: icon + text + chevron
             self._hdr.setFixedHeight(32)
@@ -522,24 +627,52 @@ class _NavGroup(QWidget):
             self._chevron.setVisible(True)
             self._chevron.setText("▾" if expanded else "▸")
             self._hdr_layout.setContentsMargins(12, 0, 10, 0)
+            self._hdr_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            # Reset any collapsed accent styling
+            self._hdr.setStyleSheet("background:transparent;border:none;")
         else:
-            # Collapsed: large icon only, centered
+            # Collapsed: large icon only — red accent if active page is inside
             self._hdr.setFixedHeight(48)
-            px = _pixmap(icon_key, 20, C["text_secondary"])
+            icon_col = C["accent"] if group_has_active else C["text_secondary"]
+            px = _pixmap(icon_key, 20, icon_col)
             if not px.isNull():
                 self._hdr_icon.setPixmap(px)
             self._hdr_icon.setVisible(True)
             self._hdr_text.setVisible(False)
             self._chevron.setVisible(False)
             self._hdr_layout.setContentsMargins(0, 0, 0, 0)
+            self._hdr_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            if group_has_active:
+                self._hdr.setStyleSheet("background:rgba(250,45,72,0.10);border-radius:10px;")
+            else:
+                self._hdr.setStyleSheet("background:transparent;border:none;")
+
+    # ── Active key propagation ────────────────────────────────
+
+    def set_active_key(self, key: str):
+        """Called by Sidebar on every navigation to refresh accent indicators."""
+        self._active_key = key
+        if not self._sidebar_expanded:
+            self._update_header(self._group_expanded)
+            if self._collapsed_btn:
+                self._refresh_collapsed_btn()
+        if self._flyout:
+            self._flyout.set_active_key(key)
+
+    # ── Sidebar expand / collapse ─────────────────────────────
 
     def set_sidebar_expanded(self, expanded: bool):
         self._sidebar_expanded = expanded
         self._update_header(self._group_expanded)
         if not expanded:
             self._items_w.setVisible(False)
+            if self._collapsed_btn:
+                self._collapsed_btn.setVisible(True)
+                self._refresh_collapsed_btn()
         else:
             self._items_w.setVisible(self._group_expanded)
+            if self._collapsed_btn:
+                self._collapsed_btn.setVisible(False)
         if self._flyout:
             self._flyout.hide()
 
@@ -547,7 +680,6 @@ class _NavGroup(QWidget):
 
     def _get_flyout(self):
         if self._flyout is None:
-            # Walk up to find the top-level window
             win = self.window()
             self._flyout = _FlyoutMenu(
                 parent_window = win,
@@ -613,8 +745,7 @@ class Sidebar(QFrame):
         self._logo_badge = QWidget()
         self._logo_badge.setFixedSize(34, 34)
         self._logo_badge.setStyleSheet(
-            f"background:{C['brand_bg']};border:1px solid {C['brand_border']};"
-            f"border-radius:9px;"
+            "background:transparent;border:none;"
         )
         lb_lay = QHBoxLayout(self._logo_badge)
         lb_lay.setContentsMargins(0, 0, 0, 0)
@@ -718,22 +849,78 @@ class Sidebar(QFrame):
     # ── Toggle Expand / Collapse ──────────────────────────────
 
     def toggle(self):
-        self._is_expanded = not self._is_expanded
-        target = self.EXPANDED_W if self._is_expanded else self.COLLAPSED_W
+        # Guard: ignore clicks while a slide is in progress
+        if getattr(self, "_animating", False):
+            return
 
-        for prop in (b"minimumWidth", b"maximumWidth"):
-            anim = QPropertyAnimation(self, prop, self)
-            anim.setDuration(220)
-            anim.setStartValue(self.width())
-            anim.setEndValue(target)
-            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-            anim.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
+        self._animating    = True
+        self._is_expanded  = not self._is_expanded
+        start_w = self.width()
+        end_w   = self.EXPANDED_W if self._is_expanded else self.COLLAPSED_W
 
-        QTimer.singleShot(30, lambda: self._apply_mode(self._is_expanded))
+        # ── Width slider ──────────────────────────────────────
+        anim = QVariantAnimation(self)
+        anim.setStartValue(start_w)
+        anim.setEndValue(end_w)
+        anim.setDuration(260)
+        anim.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        anim.valueChanged.connect(self._on_slide_value)
+        anim.finished.connect(self._on_slide_finished)
+        anim.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
 
-    def _apply_mode(self, expanded: bool):
-        self._brand_name.setVisible(expanded)
-        self._ver_lbl.setVisible(expanded)
+        # ── Text / label opacity fade ─────────────────────────
+        # Collapsing → fade labels out immediately and switch icons
+        # Expanding  → switch layout at midpoint, fade labels in at end
+        if not self._is_expanded:
+            self._fade_labels(visible=False, delay_ms=0)
+            self._apply_mode(False, icons_only=True)
+        else:
+            QTimer.singleShot(130, lambda: self._apply_mode(True, icons_only=False))
+
+    def _on_slide_value(self, val: int):
+        self.setMinimumWidth(val)
+        self.setMaximumWidth(val)
+
+    def _on_slide_finished(self):
+        # Snap to exact target width and clear guard flag
+        w = self.EXPANDED_W if self._is_expanded else self.COLLAPSED_W
+        self.setMinimumWidth(w)
+        self.setMaximumWidth(w)
+        self._animating = False
+        if self._is_expanded:
+            self._fade_labels(visible=True, delay_ms=0)
+
+    def _fade_labels(self, visible: bool, delay_ms: int = 0):
+        """Fade brand name and version label in / out with opacity animation."""
+        targets = [self._brand_name, self._ver_lbl]
+        target_opacity = 1.0 if visible else 0.0
+
+        def _do_fade():
+            for w in targets:
+                if visible:
+                    w.setVisible(True)
+                eff = w.graphicsEffect()
+                if not isinstance(eff, QGraphicsOpacityEffect):
+                    eff = QGraphicsOpacityEffect(w)
+                    w.setGraphicsEffect(eff)
+                anim = QPropertyAnimation(eff, b"opacity", w)
+                anim.setDuration(160)
+                anim.setStartValue(eff.opacity())
+                anim.setEndValue(target_opacity)
+                anim.setEasingCurve(QEasingCurve.Type.InOutQuad)
+                if not visible:
+                    anim.finished.connect(lambda _w=w: _w.setVisible(False))
+                anim.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
+
+        if delay_ms > 0:
+            QTimer.singleShot(delay_ms, _do_fade)
+        else:
+            _do_fade()
+
+    def _apply_mode(self, expanded: bool, icons_only: bool = False):
+        if not icons_only:
+            self._brand_name.setVisible(expanded)
+            self._ver_lbl.setVisible(expanded)
         for btn in self._buttons.values():
             btn.set_expanded(expanded)
         for grp in self._groups:
@@ -743,8 +930,7 @@ class Sidebar(QFrame):
         if not expanded:
             br_lay.setContentsMargins(0, 0, 0, 0)
             self._logo_badge.setStyleSheet(
-                f"background:{C['brand_bg']};border:1px solid {C['brand_border']};"
-                f"border-radius:9px;margin:0 auto;"
+                "background:transparent;border:none;margin:0 auto;"
             )
         else:
             br_lay.setContentsMargins(4, 0, 4, 0)
@@ -757,6 +943,8 @@ class Sidebar(QFrame):
         self._active_key = key
         if key in self._buttons:
             self._buttons[key].set_active(True)
+        for grp in self._groups:
+            grp.set_active_key(key)
         self.on_navigate(key)
 
     def set_active(self, key: str):
@@ -766,6 +954,12 @@ class Sidebar(QFrame):
         self._active_key = key
         if key in self._buttons:
             self._buttons[key].set_active(True)
+        for grp in self._groups:
+            grp.set_active_key(key)
+
+    def set_company(self, name: str):
+        """Update the brand name label in the sidebar header."""
+        self._brand_name.setText(name)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -787,7 +981,6 @@ if __name__ == "__main__":
     layout.setSpacing(0)
 
     def on_nav(key):
-        print(f"Navigate → {key}")
         content.setText(f"📄  {key.replace('_',' ').title()}")
 
     sidebar = Sidebar(on_navigate=on_nav)
@@ -804,7 +997,6 @@ if __name__ == "__main__":
     toggle_btn.setFixedSize(32, 32)
     toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
     px = _pixmap("menus" if os.path.exists(os.path.join(ICONS_DIR, "menus.png")) else "audit", 18, "#1D1D1F")
-    # Use a hamburger-style label
     toggle_btn.setText("☰")
     toggle_btn.setStyleSheet("""
         QPushButton {
