@@ -16,6 +16,8 @@ Dependencies: PyQt6  pyotp  qrcode[pil]  Pillow
 import sys, os, sqlite3, hashlib, secrets, json, io, base64
 import pyotp, qrcode
 from PIL import Image
+import os
+os.environ["QT_LOGGING_RULES"] = "qt.qpa.drawing=false"
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QStackedWidget,

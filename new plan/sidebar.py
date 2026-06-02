@@ -145,12 +145,30 @@ def _pixmap(key: str, size: int = 18, color: str = "#1D1D1F") -> QPixmap:
         Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.SmoothTransformation
     )
+    # Sample corners to detect whether icon has a real alpha channel
+    from PyQt6.QtGui import QImage
+    img = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    w, h = img.width(), img.height()
+    step_x = max(1, w // 8)
+    step_y = max(1, h // 8)
+    has_alpha = any(
+        (img.pixel(x, y) >> 24) < 255
+        for x in range(0, w, step_x)
+        for y in range(0, h, step_y)
+    )
     tinted = QPixmap(pix.size())
     tinted.fill(Qt.GlobalColor.transparent)
     painter = QPainter(tinted)
-    painter.drawPixmap(0, 0, pix)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-    painter.fillRect(tinted.rect(), QColor(color))
+    if has_alpha:
+        # Transparent PNG: SourceIn tints the alpha shape with target color
+        painter.drawPixmap(0, 0, pix)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        painter.fillRect(tinted.rect(), QColor(color))
+    else:
+        # Solid PNG (no alpha channel): fill color then multiply icon luminance
+        painter.fillRect(tinted.rect(), QColor(color))
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+        painter.drawPixmap(0, 0, pix)
     painter.end()
     return tinted
 
@@ -181,12 +199,12 @@ class _NavButton(QWidget):
         self._layout.setSpacing(10)
 
         self._icon_lbl = QLabel()
-        self._icon_lbl.setFixedSize(20, 20)
+        self._icon_lbl.setFixedSize(24, 24)
         self._icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._icon_lbl.setStyleSheet("background:transparent;border:none;")
 
         self._text_lbl = QLabel(label)
-        self._text_lbl.setFont(QFont("SF Pro Text", 13))
+        self._text_lbl.setFont(QFont("SF Pro Text", 15))
         self._text_lbl.setStyleSheet(f"background:transparent;border:none;color:{C['text_primary']};")
         self._text_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
 
@@ -204,25 +222,46 @@ class _NavButton(QWidget):
         self._expanded = expanded
         self._text_lbl.setVisible(expanded)
         if expanded:
+            # Restore left-aligned layout: margins + trailing stretch
+            self._icon_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            # Remove any centering stretches (index 0 if present)
+            if self._layout.count() > 0:
+                first = self._layout.itemAt(0)
+                if first and first.spacerItem():
+                    self._layout.takeAt(0)
+            # Ensure trailing stretch exists
+            last = self._layout.itemAt(self._layout.count() - 1)
+            if not (last and last.spacerItem()):
+                self._layout.addStretch()
             self._layout.setContentsMargins(10, 0, 10, 0)
-            self._layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            self._layout.setSpacing(10)
             self.setFixedHeight(38)
             self.setToolTip("")
         else:
+            # Centering: remove trailing stretch, add leading stretch, zero margins
+            last = self._layout.itemAt(self._layout.count() - 1)
+            if last and last.spacerItem():
+                self._layout.takeAt(self._layout.count() - 1)
+            first = self._layout.itemAt(0)
+            if not (first and first.spacerItem()):
+                self._layout.insertStretch(0, 1)
+            self._layout.addStretch(1)
             self._layout.setContentsMargins(0, 0, 0, 0)
-            self._layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._layout.setSpacing(0)
             self.setFixedHeight(44)
             self.setToolTip(self._label)
         self._refresh()
 
     def _refresh(self):
-        col = C["accent"] if self._active else (C["text_primary"] if self._hovered else C["text_secondary"])
-        px  = _pixmap(self._icon_key, 18, col)
+        col = C["accent"] if self._active else C["text_primary"]
+        px  = _pixmap(self._icon_key, 24, col)
         if not px.isNull():
+            self._icon_lbl.setFixedSize(24, 24)
             self._icon_lbl.setPixmap(px)
         weight = "600" if self._active else "400"
+        sz = "15pt" if self._expanded else "15pt"
         self._text_lbl.setStyleSheet(
-            f"background:transparent;border:none;color:{col};font-weight:{weight};"
+            f"background:transparent;border:none;color:{col};font-weight:{weight};font-size:{sz};"
         )
         self.update()
 
@@ -360,7 +399,7 @@ class _FlyoutMenu(QWidget):
 
         # Drop shadow
         shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(20)
+        shadow.setBlurRadius(12)
         shadow.setOffset(0, 3)
         shadow.setColor(QColor(0, 0, 0, 35))
         self.setGraphicsEffect(shadow)
@@ -402,7 +441,7 @@ class _FlyoutMenu(QWidget):
 
         # Outer layout wraps the card with a small margin for shadow room
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(4, 4, 4, 4)
+        outer.setContentsMargins(8, 8, 8, 8)
         outer.addWidget(self._card)
 
     def set_active_key(self, active_key: str):
@@ -457,7 +496,7 @@ class _NavGroup(QWidget):
         # ── Section header (titled groups only) ───────────────
         if title:
             self._hdr = QWidget()
-            self._hdr.setFixedHeight(32)
+            self._hdr.setFixedHeight(44)
             self._hdr.setCursor(Qt.CursorShape.PointingHandCursor)
             self._hdr.setStyleSheet("background:transparent;border:none;")
             self._hdr.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -467,20 +506,19 @@ class _NavGroup(QWidget):
             self._hdr_layout.setSpacing(8)
 
             self._hdr_icon = QLabel()
-            self._hdr_icon.setFixedSize(16, 16)
+            self._hdr_icon.setFixedSize(24, 24)
             self._hdr_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self._hdr_icon.setStyleSheet("background:transparent;border:none;")
 
-            self._hdr_text = QLabel(title.upper())
-            self._hdr_text.setFont(QFont("SF Pro Text", 10, QFont.Weight.Medium))
+            self._hdr_text = QLabel(title)
+            self._hdr_text.setFont(QFont("SF Pro Text", 17, QFont.Weight.DemiBold))
             self._hdr_text.setStyleSheet(
-                f"color:{C['text_secondary']};background:transparent;border:none;"
-                f"letter-spacing:0.8px;"
+                f"color:{C['text_primary']};background:transparent;border:none;"
             )
-            self._hdr_text.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            self._hdr_text.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
 
             self._chevron = QLabel("▾")
-            self._chevron.setFont(QFont("SF Pro Text", 10))
+            self._chevron.setFont(QFont("SF Pro Text", 12))
             self._chevron.setStyleSheet(f"color:{C['text_disabled']};background:transparent;border:none;")
 
             self._hdr_layout.addWidget(self._hdr_icon)
@@ -555,9 +593,10 @@ class _NavGroup(QWidget):
         if not self._collapsed_btn or not self._items:
             return
         is_active = any(k == self._active_key for _, _, k in self._items)
-        col = C["accent"] if is_active else C["text_secondary"]
-        px = _pixmap(self._items[0][0], 20, col)
+        col = C["accent"] if is_active else C["text_primary"]
+        px = _pixmap(self._items[0][0], 26, col)
         if not px.isNull():
+            self._collapsed_icon_lbl.setFixedSize(26, 26)
             self._collapsed_icon_lbl.setPixmap(px)
         if is_active:
             self._collapsed_btn.setStyleSheet(
@@ -572,9 +611,10 @@ class _NavGroup(QWidget):
 
     def _on_collapsed_enter(self, e):
         is_active = any(k == self._active_key for _, _, k in self._items)
-        col = C["accent"] if is_active else C["text_secondary"]
-        px = _pixmap(self._items[0][0], 20, col)
+        col = C["accent"] if is_active else C["text_primary"]
+        px = _pixmap(self._items[0][0], 26, col)
         if not px.isNull():
+            self._collapsed_icon_lbl.setFixedSize(26, 26)
             self._collapsed_icon_lbl.setPixmap(px)
         self._collapsed_btn.setStyleSheet(
             f"background:{C['item_hover']};border-radius:10px;"
@@ -618,30 +658,47 @@ class _NavGroup(QWidget):
         group_has_active = any(k == self._active_key for _, _, k in self._items)
         if self._sidebar_expanded:
             # Full header: icon + text + chevron
-            self._hdr.setFixedHeight(32)
-            px = _pixmap(icon_key, 14, C["text_secondary"])
+            self._hdr.setFixedHeight(44)
+            group_has_active = any(k == self._active_key for _, _, k in self._items)
+            icon_col = C["accent"] if group_has_active else C["text_primary"]
+            px = _pixmap(icon_key, 24, icon_col)
             if not px.isNull():
+                self._hdr_icon.setFixedSize(24, 24)
                 self._hdr_icon.setPixmap(px)
             self._hdr_icon.setVisible(True)
             self._hdr_text.setVisible(True)
             self._chevron.setVisible(True)
             self._chevron.setText("▾" if expanded else "▸")
+            # Restore left layout — remove leading centering stretch if present
+            first = self._hdr_layout.itemAt(0)
+            if first and first.spacerItem():
+                self._hdr_layout.takeAt(0)
             self._hdr_layout.setContentsMargins(12, 0, 10, 0)
             self._hdr_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            # Reset any collapsed accent styling
-            self._hdr.setStyleSheet("background:transparent;border:none;")
+            # Accent bg when active, else transparent
+            if group_has_active:
+                self._hdr.setStyleSheet("background:rgba(250,45,72,0.07);border-radius:10px;")
+            else:
+                self._hdr.setStyleSheet("background:transparent;border:none;")
         else:
             # Collapsed: large icon only — red accent if active page is inside
             self._hdr.setFixedHeight(48)
-            icon_col = C["accent"] if group_has_active else C["text_secondary"]
-            px = _pixmap(icon_key, 20, icon_col)
+            icon_col = C["accent"] if group_has_active else C["text_primary"]
+            px = _pixmap(icon_key, 26, icon_col)
             if not px.isNull():
+                self._hdr_icon.setFixedSize(26, 26)
                 self._hdr_icon.setPixmap(px)
             self._hdr_icon.setVisible(True)
             self._hdr_text.setVisible(False)
             self._chevron.setVisible(False)
+            # Stretch centering: insert leading stretch if not already there
+            first = self._hdr_layout.itemAt(0)
+            if not (first and first.spacerItem()):
+                self._hdr_layout.insertStretch(0, 1)
+            last = self._hdr_layout.itemAt(self._hdr_layout.count() - 1)
+            if not (last and last.spacerItem()):
+                self._hdr_layout.addStretch(1)
             self._hdr_layout.setContentsMargins(0, 0, 0, 0)
-            self._hdr_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
             if group_has_active:
                 self._hdr.setStyleSheet("background:rgba(250,45,72,0.10);border-radius:10px;")
             else:
@@ -652,8 +709,8 @@ class _NavGroup(QWidget):
     def set_active_key(self, key: str):
         """Called by Sidebar on every navigation to refresh accent indicators."""
         self._active_key = key
+        self._update_header(self._group_expanded)   # always refresh — both modes
         if not self._sidebar_expanded:
-            self._update_header(self._group_expanded)
             if self._collapsed_btn:
                 self._refresh_collapsed_btn()
         if self._flyout:
@@ -743,23 +800,23 @@ class Sidebar(QFrame):
 
         # Logo badge
         self._logo_badge = QWidget()
-        self._logo_badge.setFixedSize(34, 34)
+        self._logo_badge.setFixedSize(44, 44)
         self._logo_badge.setStyleSheet(
             "background:transparent;border:none;"
         )
         lb_lay = QHBoxLayout(self._logo_badge)
         lb_lay.setContentsMargins(0, 0, 0, 0)
         logo_lbl = QLabel()
-        logo_lbl.setFixedSize(20, 20)
+        logo_lbl.setFixedSize(24, 24)
         logo_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        px = _pixmap("logo", 18, C["accent"])
+        px = _pixmap("logo", 24, C["accent"])
         if not px.isNull():
             logo_lbl.setPixmap(px)
         logo_lbl.setStyleSheet("background:transparent;border:none;")
         lb_lay.addWidget(logo_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
 
         self._brand_name = QLabel("Evo Aura")
-        self._brand_name.setFont(QFont("SF Pro Text", 15, QFont.Weight.Bold))
+        self._brand_name.setFont(QFont("SF Pro Text", 26, QFont.Weight.Bold))
         self._brand_name.setStyleSheet(f"color:{C['text_primary']};background:transparent;border:none;")
 
         br_lay.addWidget(self._logo_badge)
