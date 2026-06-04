@@ -30,6 +30,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui  import QFont, QColor, QPalette, QPixmap, QImage
 
 from sidebar import Sidebar
+from product_page import ProductPage
 
 # ──────────────────────────────────────────────────────────────
 #  MASTER SECRET
@@ -1303,6 +1304,7 @@ class AppShell(QWidget):
 
     def setup(self, username: str, db_name: str, users: int, sessions: int,
               company_name: str = ""):
+        self._db_name = db_name          # ← stored for real page construction
         self._avatar.setText((username or "U")[0].upper())
         self._user_lbl.setText(username)
 
@@ -1325,12 +1327,29 @@ class AppShell(QWidget):
     def _show_page(self, key: str):
         _, title = _PAGE_META.get(key, ("📄", key.replace("_", " ").title()))
         self._page_title.setText(title)
+
         if key not in self._pages:
-            icon, title_text = _PAGE_META.get(key, ("📄", key.replace("_", " ").title()))
-            page = _ContentPage(title_text, icon)
+            page = self._build_page(key)
             self._pages[key] = page
             self._stack.addWidget(page)
+
         self._stack.setCurrentWidget(self._pages[key])
+
+    def _build_page(self, key: str) -> QWidget:
+        """
+        Returns the real widget for a nav key.
+        Add more cases here as you build each module.
+        Falls back to a placeholder _ContentPage for unbuilt sections.
+        """
+        db = getattr(self, "_db_name", "")
+
+        # ── Real pages ────────────────────────────────────────
+        if key == "products":
+            return ProductPage(db_name=db)
+
+        # ── Placeholder for all other keys ────────────────────
+        icon, title_text = _PAGE_META.get(key, ("📄", key.replace("_", " ").title()))
+        return _ContentPage(title_text, icon)
 
 
 # ──────────────────────────────────────────────────────────────
